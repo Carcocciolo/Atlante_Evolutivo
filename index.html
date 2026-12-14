@@ -37,6 +37,10 @@
       <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 3v18M15 3v18"/></symbol>
       <symbol id="i-chev-l" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
       <symbol id="i-chev-r" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+      <symbol id="i-gallery" viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="10" rx="1.8"/><rect x="13" y="3" width="8" height="6" rx="1.8"/><rect x="13" y="11" width="8" height="10" rx="1.8"/><rect x="3" y="15" width="8" height="6" rx="1.8"/></symbol>
+      <symbol id="i-more" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></symbol>
+      <symbol id="i-mail" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="m4 7 8 6 8-6"/></symbol>
+      <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 19V5m0 0-6 6m6-6 6 6"/></symbol>
       <symbol id="i-orbit" viewBox="0 0 24 24"><ellipse cx="12" cy="12" rx="10" ry="4.5" transform="rotate(-24 12 12)"/><circle cx="12" cy="12" r="2.6"/><circle cx="19.2" cy="8.8" r="1.5" fill="currentColor" stroke="none"/></symbol>
     </defs>
   </svg>
@@ -44,6 +48,11 @@
   <main id="wrap">
     <canvas id="cv" role="img" aria-label="Atlante interattivo delle tavole e degli archetipi evolutivi: trascina per ruotare, scorri per ingrandire, clicca una tavola o un organismo per ispezionarlo"></canvas>
   </main>
+
+  <!-- Vista Galleria (schede, comoda su mobile) -->
+  <main id="gallery" aria-label="Galleria delle tavole"></main>
+  <div class="gal-scrim" id="gal-scrim" aria-hidden="true"></div>
+  <button type="button" class="gal-up" id="gal-up" aria-label="Torna in cima"><svg class="ic"><use href="#i-up"/></svg></button>
 
   <div class="aurora-veil" aria-hidden="true"></div>
   <div class="vignette" aria-hidden="true"></div>
@@ -201,6 +210,9 @@
             <span id="spec-orbit-title">PIANO ORBITALE DEDICATO</span>
           </div>
           <dl class="spec-orbit-dl" id="spec-orbit-dl"></dl>
+          <button type="button" id="spec-open-3d" class="spec-open-3d">
+            <svg class="ic"><use href="#i-cube"/></svg><span>Apri l’orbita 3D</span>
+          </button>
         </div>
 
         <h3>Callout Anatomici 3D</h3>
@@ -228,21 +240,25 @@
     <div class="seg" id="seg" data-view="3d" role="group" aria-label="Tipo di vista">
       <button type="button" id="vw-3d" aria-pressed="true" title="Spazio 3D (G)"><svg class="ic"><use href="#i-cube"/></svg><span>Spazio</span></button>
       <button type="button" id="vw-geo" aria-pressed="false" title="Planisfero (G)"><svg class="ic"><use href="#i-globe"/></svg><span>Mappa</span></button>
+      <button type="button" id="vw-list" aria-pressed="false" title="Galleria a schede (L)"><svg class="ic"><use href="#i-gallery"/></svg><span>Galleria</span></button>
     </div>
     <span class="sep"></span>
-    <button type="button" class="tool" id="rot-auto" aria-pressed="true" aria-label="Rotazione automatica" title="Rotazione automatica (Spazio)"><svg class="ic"><use href="#i-rotate"/></svg></button>
-    <button type="button" class="tool" id="md" aria-pressed="true" aria-label="Mostra miniature" title="Vetrini / nodi ottici"><svg class="ic"><use href="#i-image"/></svg></button>
-    <span class="sep"></span>
-    <button type="button" class="tool" id="zo" aria-label="Riduci" title="Riduci (−)"><svg class="ic"><use href="#i-minus"/></svg></button>
-    <button type="button" class="tool" id="zi" aria-label="Ingrandisci" title="Ingrandisci (+)"><svg class="ic"><use href="#i-plus"/></svg></button>
-    <button type="button" class="tool" id="zr" aria-label="Ripristina vista" title="Ripristina vista (0)"><svg class="ic"><use href="#i-fit"/></svg></button>
-    <span class="sep"></span>
+    <button type="button" class="tool cv-only" id="rot-auto" aria-pressed="true" aria-label="Rotazione automatica" title="Rotazione automatica (Spazio)"><svg class="ic"><use href="#i-rotate"/></svg></button>
+    <button type="button" class="tool cv-only" id="md" aria-pressed="true" aria-label="Mostra miniature" title="Vetrini / nodi ottici"><svg class="ic"><use href="#i-image"/></svg></button>
+    <span class="sep cv-only"></span>
+    <button type="button" class="tool cv-only" id="zo" aria-label="Riduci" title="Riduci (−)"><svg class="ic"><use href="#i-minus"/></svg></button>
+    <button type="button" class="tool cv-only" id="zi" aria-label="Ingrandisci" title="Ingrandisci (+)"><svg class="ic"><use href="#i-plus"/></svg></button>
+    <button type="button" class="tool cv-only" id="zr" aria-label="Ripristina vista" title="Ripristina vista (0)"><svg class="ic"><use href="#i-fit"/></svg></button>
+    <span class="sep cv-only"></span>
     <button type="button" class="tool" id="quick-pal" aria-label="Cambia palette cromatica" title="Cambia stile cromatico (P)"><svg class="ic"><use href="#i-prism"/></svg></button>
     <button type="button" class="tool" id="quick-theme" aria-label="Alterna tema chiaro/scuro" title="Tema Chiaro / Scuro / Auto (T)"><svg class="ic" id="quick-theme-ic"><use href="#i-auto"/></svg></button>
     <span class="sep"></span>
-    <button type="button" class="tool" id="cp" aria-label="Esporta coordinate" title="Esporta coordinate (CSV)"><svg class="ic"><use href="#i-download"/></svg></button>
+    <button type="button" class="tool cv-only" id="cp" aria-label="Esporta coordinate" title="Esporta coordinate (CSV)"><svg class="ic"><use href="#i-download"/></svg></button>
     <button type="button" class="tool" id="open-data" aria-label="Carica dati" title="Carica dati"><svg class="ic"><use href="#i-upload"/></svg></button>
     <button type="button" class="tool" id="open-settings" aria-label="Impostazioni" title="Impostazioni complete"><svg class="ic"><use href="#i-settings"/></svg></button>
+    <button type="button" class="more-btn" id="open-more" aria-label="Menu e crediti" aria-haspopup="dialog">
+      <svg class="ic"><use href="#i-more"/></svg><span>Altro</span>
+    </button>
   </nav>
 
   <button type="button" class="contacts-fab" id="open-contacts" aria-label="Contatti e crediti" title="Contatti">
@@ -389,6 +405,53 @@
           <a href="mailto:danieleonorato04@gmail.com">danieleonorato04@gmail.com</a>
         </li>
       </ul>
+    </div>
+  </div>
+
+  <div id="more" class="overlay sheet-overlay" hidden>
+    <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="more-title">
+      <div class="sheet-top" id="sheet-top">
+        <span class="sheet-grab" aria-hidden="true"></span>
+        <h2 id="more-title">Menu</h2>
+        <button type="button" id="close-more" class="icon-btn" aria-label="Chiudi"><svg class="ic"><use href="#i-close"/></svg></button>
+      </div>
+
+      <section class="sheet-sec" data-for="canvas">
+        <h3>Vista</h3>
+        <div class="sheet-grid">
+          <button type="button" class="sheet-act" data-proxy="rot-auto"><svg class="ic"><use href="#i-rotate"/></svg><span>Rotazione</span></button>
+          <button type="button" class="sheet-act" data-proxy="md"><svg class="ic"><use href="#i-image"/></svg><span>Miniature</span></button>
+          <button type="button" class="sheet-act" data-proxy="zo" data-keep="1"><svg class="ic"><use href="#i-minus"/></svg><span>Riduci</span></button>
+          <button type="button" class="sheet-act" data-proxy="zi" data-keep="1"><svg class="ic"><use href="#i-plus"/></svg><span>Ingrandisci</span></button>
+          <button type="button" class="sheet-act" data-proxy="zr"><svg class="ic"><use href="#i-fit"/></svg><span>Ripristina</span></button>
+          <button type="button" class="sheet-act" data-proxy="cp"><svg class="ic"><use href="#i-download"/></svg><span>Esporta CSV</span></button>
+        </div>
+      </section>
+
+      <section class="sheet-sec">
+        <h3>Aspetto</h3>
+        <div class="sheet-grid">
+          <button type="button" class="sheet-act" data-proxy="quick-pal" data-keep="1"><svg class="ic"><use href="#i-prism"/></svg><span>Palette</span></button>
+          <button type="button" class="sheet-act" data-proxy="quick-theme" data-keep="1"><svg class="ic"><use href="#i-auto"/></svg><span>Tema</span></button>
+          <button type="button" class="sheet-act" data-proxy="open-settings"><svg class="ic"><use href="#i-settings"/></svg><span>Impostazioni</span></button>
+          <button type="button" class="sheet-act" data-proxy="open-data"><svg class="ic"><use href="#i-upload"/></svg><span>Carica dati</span></button>
+        </div>
+      </section>
+
+      <section class="sheet-sec">
+        <h3>Crediti</h3>
+        <p class="sheet-note">Progetto realizzato da studenti dell’<strong>Accademia di Belle Arti di Palermo</strong>.</p>
+        <ul class="sheet-people">
+          <li>
+            <div><strong>Calogero Avvocato</strong><span>MAT. 14216</span></div>
+            <a class="sheet-mail" href="mailto:calogeroavvocato29@gmail.com"><svg class="ic"><use href="#i-mail"/></svg><span>Scrivi</span></a>
+          </li>
+          <li>
+            <div><strong>Daniele Onorato</strong><span>MAT. 14219</span></div>
+            <a class="sheet-mail" href="mailto:danieleonorato04@gmail.com"><svg class="ic"><use href="#i-mail"/></svg><span>Scrivi</span></a>
+          </li>
+        </ul>
+      </section>
     </div>
   </div>
 

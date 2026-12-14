@@ -830,7 +830,7 @@ setTimeout(hideHint, 12000);
    ============================================================ */
 const dprLevels = () => {
   if (state.ecoMode) return [1];
-  const m = Math.min(window.devicePixelRatio || 1, 1.5);
+  const m = Math.min(window.devicePixelRatio || 1, 2);
   return [...new Set([m, 1])];
 };
 let dprLevel = 0;
@@ -882,6 +882,10 @@ requestAnimationFrame(function loop(t) {
     return;
   }
   last = t;
+  if (state.viewMode === 'list') {
+    requestAnimationFrame(loop);
+    return;
+  }
   if (state.dirty) {
     render(t, Math.min(0.05, raw / 1000) || 0.016);
     if (wasRendered) tuneDpr(raw);

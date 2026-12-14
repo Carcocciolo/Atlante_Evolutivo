@@ -6,6 +6,8 @@ import { state, CAT_COLORS, PAL, RM, clamp, esc, markDirty, msg, refreshVis, get
 import { assignGeoHub, geoToScreen } from './geo.js';
 import { zoomBy, resetView, releaseFocus, focusOn, focusOnSpecimen, focusOnCallout } from './camera.js';
 import { SPECIMENS } from './specimens.js';
+import { initGallery, syncGallery, galleryOrder } from './gallery.js';
+import { holo } from './fx.js';
 import {
   PALETTES, PALETTE_MAP, initThemeSystem, applyPalette, applyThemeMode,
   getResolvedTheme, syncCanvasTheme
@@ -81,6 +83,7 @@ export function refreshChipColors() {
 
 export function updateCount() {
   $('#vis-count').textContent = state.items.filter(i => i.vis).length;
+  syncGallery();
 }
 
 /* ---------- percentuale di affinità morfologica ---------- */
@@ -106,6 +109,8 @@ const big = $('#big');
 const mediaStage = $('#media-stage');
 const lightbox = $('#lightbox');
 const lightboxStage = $('#lightbox-stage');
+holo(big, big.parentElement, { follow: true });
+holo(lightboxStage.querySelector('img'), lightboxStage, { follow: true });
 const lbImg = lightbox.querySelector('img');
 const lbCaption = $('#lb-caption');
 let opener = null;
@@ -212,7 +217,7 @@ export function showSpecimen(idx) {
   const spec = SPECIMENS[idx];
   if (!spec) return;
   unlockAudio();
-  if (state.viewMode !== '3d') setViewMode('3d');
+  if (state.viewMode === 'geo') setViewMode('3d');
 
   opener = opener || document.activeElement;
   state.sel = -1;
@@ -302,8 +307,9 @@ export function showSpecimen(idx) {
   document.body.classList.add('has-sel');
   syncOrbitHUD();
   history.replaceState(null, '', '#archetipo-' + encodeURIComponent(spec.id));
+  window.dispatchEvent(new CustomEvent('atlante:select', { detail: { i: -1 } }));
 
-  if (!state.ecoMode) {
+  if (!state.ecoMode && state.viewMode !== 'list') {
     state.fx.push({
       it: {
         get sx() { return state.W > 760 ? 408 + (state.W - 408) / 2 : state.W / 2; },
@@ -465,8 +471,9 @@ export function show(i) {
   drawer.setAttribute('aria-hidden', 'false');
   document.body.classList.add('has-sel');
   history.replaceState(null, '', '#' + encodeURIComponent(r.id));
+  window.dispatchEvent(new CustomEvent('atlante:select', { detail: { i } }));
 
-  if (!state.ecoMode) {
+  if (!state.ecoMode && state.viewMode !== 'list') {
     state.fx.push({
       it, c: state.col[it.cat], t0: performance.now(),
       sp: Array.from({ length: 14 }, (_, k) => ({
@@ -485,9 +492,12 @@ export function stepSelection(delta) {
     return;
   }
   if (state.sel < 0) return;
-  const visIndices = [];
-  for (let i = 0; i < state.items.length; i++) {
-    if (state.items[i].vis && state.items[i].ready) visIndices.push(i);
+  let visIndices = [];
+  if (state.viewMode === 'list') visIndices = galleryOrder();
+  else {
+    for (let i = 0; i < state.items.length; i++) {
+      if (state.items[i].vis && state.items[i].ready) visIndices.push(i);
+    }
   }
   if (visIndices.length < 2) return;
   const pos = visIndices.indexOf(state.sel);
@@ -530,6 +540,7 @@ export function closeSelection() {
   drawer.setAttribute('inert', '');
   document.body.classList.remove('has-sel');
   history.replaceState(null, '', location.pathname + location.search);
+  window.dispatchEvent(new CustomEvent('atlante:deselect'));
   releaseFocus();
   if (opener && opener.focus) opener.focus();
   opener = null;
@@ -646,9 +657,9 @@ export function cycleThemeMode() {
 }
 
 /* ---------- vista, rotazione, modalità, pannelli ---------- */
-export function setViewMode(mode) {
+export function setViewMode(mode, opts = {}) {
   if (state.viewMode === mode) return;
-  playSwitch(mode);
+  if (!opts.silent) playSwitch(mode);
 
   // Se era attiva la vista orbitale 3D di un archetipo e si passa alla mappa,
   // centra il planisfero sul suo hub geografico
@@ -671,7 +682,11 @@ export function setViewMode(mode) {
   $('#seg').dataset.view = mode;
   $('#vw-3d').setAttribute('aria-pressed', String(mode === '3d'));
   $('#vw-geo').setAttribute('aria-pressed', String(mode === 'geo'));
+  $('#vw-list').setAttribute('aria-pressed', String(mode === 'list'));
   $('#rot-auto').hidden = mode !== '3d';
+  if (!opts.silent) {
+    try { localStorage.setItem('atlante:view', mode); } catch (_) {}
+  }
   state.switchT = performance.now();
   syncOrbitHUD();
 
@@ -686,10 +701,20 @@ export function setViewMode(mode) {
         y: state.H / 2 - pt.sy
       });
     }
+  } else if (mode === '3d' && state.specimenSel >= 0 && SPECIMENS[state.specimenSel]) {
+    focusOnSpecimen(SPECIMENS[state.specimenSel]);
   } else if (state.sel >= 0 && state.items[state.sel]) {
     focusOn(state.items[state.sel]);
   }
   markDirty();
+}
+
+/** Vista iniziale: Galleria su telefono, Spazio su tablet e computer (?view=… ha la precedenza). */
+function initialView() {
+  const v = new URLSearchParams(location.search).get('view');
+  if (v === '3d' || v === 'geo' || v === 'list') return v;
+  // il secondo criterio riconosce i telefoni tenuti in orizzontale
+  return matchMedia('(max-width: 600px), (pointer: coarse) and (max-height: 500px)').matches ? 'list' : '3d';
 }
 
 export function setAutoRotate(on, user = true) {
@@ -751,6 +776,29 @@ export function openSettings(on) {
   }
 }
 
+let moreOpener = null;
+export function openMore(on) {
+  const el = $('#more');
+  if (on) {
+    unlockAudio();
+    playClick(580);
+    moreOpener = document.activeElement;
+    // riflette lo stato dei comandi originali
+    el.querySelectorAll('[data-proxy]').forEach(b => {
+      const src = document.getElementById(b.dataset.proxy);
+      if (src && src.hasAttribute('aria-pressed')) b.setAttribute('aria-pressed', src.getAttribute('aria-pressed'));
+    });
+    el.hidden = false;
+    $('#close-more').focus();
+  } else {
+    if (el.hidden) return;
+    playClick(420);
+    el.hidden = true;
+    if (moreOpener && moreOpener.focus) moreOpener.focus();
+    moreOpener = null;
+  }
+}
+
 let contactsOpener = null;
 export function openContacts(on) {
   const el = $('#contacts');
@@ -804,6 +852,8 @@ export function bindUI() {
 
   $('#vw-3d').onclick = () => { unlockAudio(); setViewMode('3d'); };
   $('#vw-geo').onclick = () => { unlockAudio(); setViewMode('geo'); };
+  $('#vw-list').onclick = () => { unlockAudio(); setViewMode('list'); };
+  $('#spec-open-3d').onclick = () => { unlockAudio(); setViewMode('3d'); };
   $('#rot-auto').onclick = () => { unlockAudio(); setAutoRotate(!state.autoRotate); };
   $('#md').onclick = () => { unlockAudio(); setDisplayMode(state.mode === 'thumb' ? 'dot' : 'thumb'); };
   $('#zi').onclick = () => { unlockAudio(); playClick(640); zoomBy(1.3); };
@@ -817,6 +867,29 @@ export function bindUI() {
   $('#open-settings').onclick = () => openSettings(true);
   $('#close-settings').onclick = () => openSettings(false);
   $('#open-contacts').onclick = () => openContacts(true);
+  $('#open-more').onclick = () => openMore(true);
+  $('#close-more').onclick = () => openMore(false);
+  $('#more').querySelectorAll('[data-proxy]').forEach(b => {
+    b.onclick = () => {
+      const src = document.getElementById(b.dataset.proxy);
+      if (!src) return;
+      if (b.dataset.keep) {                     // azioni ripetibili: il menu resta aperto
+        src.click();
+        if (src.hasAttribute('aria-pressed')) b.setAttribute('aria-pressed', src.getAttribute('aria-pressed'));
+      } else {
+        openMore(false);
+        setTimeout(() => src.click(), 60);
+      }
+    };
+  });
+  // trascina giù per chiudere il menu
+  {
+    const top = $('#sheet-top');
+    let y0 = null;
+    top.addEventListener('pointerdown', e => { if (!e.target.closest('button')) y0 = e.clientY; });
+    top.addEventListener('pointerup', e => { if (y0 != null && e.clientY - y0 > 48) openMore(false); y0 = null; });
+    top.addEventListener('pointercancel', () => { y0 = null; });
+  }
   $('#close-contacts').onclick = () => openContacts(false);
   $('#close-det').onclick = closeSelection;
   $('#exit-orbit').onclick = closeSelection;
@@ -863,11 +936,21 @@ export function bindUI() {
   for (const [id, fn] of [
     ['#welcome', () => openWelcome(false)],
     ['#settings', () => openSettings(false)],
-    ['#contacts', () => openContacts(false)]
+    ['#contacts', () => openContacts(false)],
+    ['#more', () => openMore(false)]
   ]) {
     const el = $(id);
     el.onclick = e => { if (e.target === el) fn(); };
   }
+
+  initGallery({
+    openPlate: i => { unlockAudio(); show(i); },
+    openSpecimen: i => { unlockAudio(); showSpecimen(i); },
+    openOrbit: i => { unlockAudio(); setViewMode('3d'); showSpecimen(i); },
+    close: closeSelection
+  });
+  const v0 = initialView();
+  if (v0 !== '3d') setViewMode(v0, { silent: true });
 
   window.addEventListener('hashchange', applyHash);
   window.addEventListener('atlante:themechange', () => {
@@ -878,6 +961,7 @@ export function bindUI() {
   window.addEventListener('keydown', e => {
     if (e.key === 'Escape') {
       if (!lightbox.hidden) return closeLightbox();
+      if (!$('#more').hidden) return openMore(false);
       if (!$('#settings').hidden) return openSettings(false);
       if (!$('#contacts').hidden) return openContacts(false);
       if (!$('#welcome').hidden) return openWelcome(false);
@@ -892,6 +976,7 @@ export function bindUI() {
     else if (e.key === '0') resetView();
     else if (e.key === ' ' && state.viewMode === '3d') { e.preventDefault(); setAutoRotate(!state.autoRotate); }
     else if (e.key === 'g' || e.key === 'G') setViewMode(state.viewMode === '3d' ? 'geo' : '3d');
+    else if (e.key === 'l' || e.key === 'L') setViewMode(state.viewMode === 'list' ? '3d' : 'list');
     else if (e.key === 'p' || e.key === 'P') cyclePalette();
     else if (e.key === 't' || e.key === 'T') cycleThemeMode();
     else if ((e.key === 'r' || e.key === 'R') && (state.sel >= 0 || !lightbox.hidden)) toggleOpticalGrid();

@@ -8,7 +8,7 @@ export const CONFIG = {
   csv: '02_database/database_immagini.csv',
   images: '01_immagini/',
   concurrency: 6,
-  thumb: 144,
+  thumb: 208,
   landUrl: 'https://cdn.jsdelivr.net/npm/world-atlas@2/land-110m.json'
 };
 
@@ -52,7 +52,7 @@ export const state = {
   orbitPhase: 0.5,        // fase angolare lungo il piano orbitale attivo
   orbitElev: 0.16,        // elevazione rispetto al piano orbitale attivo
   mode: 'thumb',          // 'thumb' | 'dot'
-  viewMode: '3d',         // '3d' | 'geo'
+  viewMode: '3d',         // '3d' | 'geo' | 'list'
   themeMode: 'auto',      // 'auto' | 'light' | 'dark'
   palette: 'monolith',    // 'amber' | 'cyanotype' | 'emerald' | 'monolith' | 'amethyst'
   W: 0, H: 0, dpr: 1,
@@ -272,6 +272,7 @@ async function buildCardMipmaps(it, idx) {
 
 export async function setItemImage(it, bm, idx) {
   it.th = makeThumb(bm);
+  it.ar = bm.width && bm.height ? bm.width / bm.height : 1;
   it.cardIdx = idx;
   await buildCardMipmaps(it, idx);
   if (typeof bm.close === 'function') bm.close();
