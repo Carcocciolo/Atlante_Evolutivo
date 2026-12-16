@@ -5,16 +5,16 @@
 import { state, RM, CARD, ease, clamp, rgba, esc, markDirty } from './data.js';
 import { getThemeTokens, getResolvedTheme, PALETTE_MAP } from './theme.js';
 import {
-  geoOffset, geoThumbSize, layoutHubs, drawGeoBase, drawGeoHalos, drawGeoLabels, loadLand, screenToGeo
+  geoThumbSize, globeRadius, layoutGeo, drawGeoBase, drawGeoHalos, drawGeoLabels, loadLand, screenToGeo, pickGeoCluster
 } from './geo.js';
 import { project3D, thumbSize3D, draw3DBackground, buildBackground } from './view3d.js';
-import { stepCamera, zoomBy, focusOn, focusOnSpecimen, rotateScreenSpace } from './camera.js';
+import { stepCamera, zoomBy, zoomToCluster, focusOn, focusOnSpecimen, rotateScreenSpace } from './camera.js';
 import {
   show, showSpecimen, selectCallout, closeSelection, bindUI, setAutoRotate, similarityPercent, syncOrbitHUD
 } from './ui.js';
 import { SPECIMENS, pickSpecimen, pickCallout } from './specimens.js';
 import { autoload, bindLoaderUI } from './loader.js';
-import { playHover, unlockAudio } from './audio.js';
+import { playHover, playClick, unlockAudio } from './audio.js';
 
 const $ = s => document.querySelector(s);
 const cv = $('#cv');
@@ -28,7 +28,6 @@ const vernierNeedle = $('#vernier-needle');
 const vernierVal = $('#vernier-val');
 
 const order = [];
-const off = {};
 const glowCache = new Map();
 const flags = { busy: false, moved: false };
 let lastView = '', lastN = -1, lastTel = '', lastAxis = '', lastVernier = '', lastAstro = '';
@@ -60,9 +59,9 @@ function getSheen() {
   const g = sheenSprite.getContext('2d');
   const gr = g.createLinearGradient(0, 0, 128, 128);
   gr.addColorStop(0, 'rgba(255, 252, 245, 0)');
-  gr.addColorStop(0.42, 'rgba(255, 252, 245, 0.24)');
-  gr.addColorStop(0.5, 'rgba(255, 255, 255, 0.36)');
-  gr.addColorStop(0.58, 'rgba(255, 252, 245, 0.12)');
+  gr.addColorStop(0.42, 'rgba(255, 252, 245, 0.08)');
+  gr.addColorStop(0.5, 'rgba(255, 255, 255, 0.14)');
+  gr.addColorStop(0.58, 'rgba(255, 252, 245, 0.04)');
   gr.addColorStop(1, 'rgba(255, 252, 245, 0)');
   g.fillStyle = gr;
   g.fillRect(0, 0, 128, 128);
@@ -118,7 +117,7 @@ function updateTelemetry() {
     if (geo) {
       const latStr = `${Math.abs(geo.lat).toFixed(1)}°${geo.lat >= 0 ? 'N' : 'S'}`;
       const lonStr = `${Math.abs(geo.lon).toFixed(1)}°${geo.lon >= 0 ? 'E' : 'O'}`;
-      txt = `MAPPA · ${latStr} ${lonStr} · ${state.camGeo.k.toFixed(1)}×`;
+      txt = `GLOBO · ${latStr} ${lonStr} · ${state.camGeo.k.toFixed(1)}×`;
       if (vernierNeedle && vernierVal && !state.ecoMode) {
         const pct = clamp(50 - (geo.lat / 90) * 44, 8, 92);
         if (latStr !== lastVernier) {
@@ -128,7 +127,7 @@ function updateTelemetry() {
         }
       }
     } else {
-      txt = `PLANISFERO · ${state.camGeo.k.toFixed(1)}× · ${palName}`;
+      txt = `GLOBO 3D · ${state.camGeo.k.toFixed(1)}× · ${palName}`;
     }
   }
   if (telTextEl && txt !== lastTel) {
@@ -145,6 +144,7 @@ function pickPlate(px, py) {
   for (let k = order.length - 1; k >= 0; k--) {
     const i = order[k], it = items[i];
     if (!it || !it.vis || it.vf < 0.5) continue;
+    if (state.viewMode === 'geo' && it.gs < 0.45) continue;   // vetrino ancora chiuso in una pila
     const o = proj[i];
     if (it.ready && mode === 'thumb') {
       const s = o.size * hitBoost, pad = s * CARD.pad;
@@ -154,7 +154,13 @@ function pickPlate(px, py) {
   return -1;
 }
 
-function setTip(h, specIdx = -1) {
+function setTip(h, specIdx = -1, cluster = null) {
+  if (cluster) {
+    tipEl.innerHTML = `<b>${esc(cluster.title)}</b><span>${esc(cluster.sub)} · tocca per aprire</span>`;
+    tipEl.classList.add('is-on');
+    placeTip(state.mx, state.my);
+    return;
+  }
   if (h >= 0) {
     const it = state.items[h];
     tipEl.innerHTML = `<b>${esc(it.r.subject || it.r.id)}</b><span>${esc(it.r.id)} · ${esc(it.siteName)}</span>`;
@@ -180,12 +186,14 @@ function placeTip(px, py) {
 /* ============================================================
    rendering, in passi separati
    ============================================================ */
-function updateItems(t, dt, is3D, baseSize, hubs, impulseX, impulseY) {
+function updateItems(t, dt, is3D, baseSize, GL, impulseX, impulseY) {
   const S = state, items = S.items, n = items.length;
   const noAnim = RM || S.ecoMode;
   const rm = noAnim ? 0 : 1;
   const mv = 1 - Math.exp(-dt * (noAnim ? 60 : 4.5));
   const vk = 1 - Math.exp(-dt * (noAnim ? 60 : 9));
+  const gk = 1 - Math.exp(-dt * (noAnim ? 60 : 10));
+  const small = S.W <= 760;
   const float = (S.autoRotate && !noAnim && S.sel < 0 && S.specimenSel < 0) ? 1 : 0;
 
   while (S.proj.length < n) S.proj.push({ sx: 0, sy: 0, scale: 1, zOrder: 0, size: 0 });
@@ -214,11 +222,27 @@ function updateItems(t, dt, is3D, baseSize, hubs, impulseX, impulseY) {
         it.z, o
       );
     } else {
-      const h = hubs.get(it.hubId);
-      geoOffset(it, baseSize, off);
-      o.sx = h.x + off.dx; o.sy = h.y + off.dy;
-      o.scale = 1;
-      o.zOrder = it.hubRank;
+      // globo: il vetrino segue il perno del suo luogo; si apre dalla pila (o ci si richiude) con un'animazione
+      const g = GL.byHub.get(it.hubId);
+      let gsT = 0, tdx = 0, tdy = 0;
+      if (g) {
+        if (g.expanded) {
+          const sl = GL.slot.get(it);
+          if (sl) { tdx = sl[0]; tdy = sl[1]; }
+          gsT = g.front;
+        }
+        d = tdx - it.gox; it.gox += d * gk; if (Math.abs(d) > 0.3) flags.moved = true;
+        d = tdy - it.goy; it.goy += d * gk; if (Math.abs(d) > 0.3) flags.moved = true;
+        o.sx = g.cx + it.gox;
+        o.sy = g.cy + it.goy;
+        o.scale = 0.78 + 0.22 * g.front;
+        o.zOrder = g.d * 100 + it.hubRank * 0.01;
+      } else {
+        o.sx = o.sy = -9999;
+        o.scale = 0.78;
+        o.zOrder = 1e6;
+      }
+      d = gsT - it.gs; it.gs += d * vk; if (Math.abs(d) > 0.01) flags.busy = true;
     }
 
     if (noAnim) {
@@ -256,7 +280,10 @@ function updateItems(t, dt, is3D, baseSize, hubs, impulseX, impulseY) {
       }
     }
 
-    o.size = baseSize * o.scale * (i === S.sel ? 1.72 : 1) * (1 + 0.32 * it.hs) * (0.55 + 0.45 * it.a) * (0.45 + 0.55 * it.vf);
+    // su schermi stretti la prospettiva è addolcita: i vetrini vicini non diventano enormi
+    const sc = (is3D && small) ? Math.pow(o.scale, 0.6) : o.scale;
+    const gOpen = is3D ? 1 : 0.4 + 0.6 * clamp(it.gs, 0, 1);
+    o.size = baseSize * sc * (i === S.sel ? (small ? 1.45 : 1.72) : 1) * (1 + 0.32 * it.hs) * (0.55 + 0.45 * it.a) * (0.45 + 0.55 * it.vf) * gOpen;
     it.sx = o.sx; it.sy = o.sy; it.sc = o.scale;
   }
   if (flags.moved) flags.busy = true;
@@ -412,10 +439,11 @@ function drawNode(i, big, is3D, baseSize, t) {
   const margin = baseSize * 2.2;
   if (!big && (o.sx < -margin || o.sx > W + margin || o.sy < -margin || o.sy > H + margin)) return;
 
+  if (!is3D && it.gs < 0.03) return;   // ancora raccolto nella pila
   const c = S.col[it.cat];
   const hasFocus = (S.sel >= 0 || S.specimenSel >= 0);
   const dim = (hasFocus && !big) ? 1 - (S.specimenSel >= 0 ? 0.78 : 0.66) * S.focus : 1;
-  const depth = (is3D ? clamp(o.scale * 0.92, 0.35, 1) : 1) * dim;
+  const depth = (is3D ? clamp(o.scale * 0.92, 0.35, 1) : clamp(it.gs, 0, 1)) * dim;
 
   if (it.vf < 0.98) {
     cx.globalAlpha = 0.22 * depth * (1 - it.vf);
@@ -483,8 +511,8 @@ function drawNode(i, big, is3D, baseSize, t) {
   cx.drawImage(img, -s / 2 - pad, -s / 2 - pad, w, h);
 
   if (!S.ecoMode && (it.hs > 0.05 || Math.abs(it.vrot) > 0.025 || Math.abs(it.tiltY || 0) > 0.02)) {
-    const tiltGlow = clamp(Math.abs(it.vrot) * 0.45 + Math.abs(it.tiltY || 0) * 0.8, 0, 0.22);
-    const sheenAlpha = alpha * (0.28 * it.hs + tiltGlow);
+    const tiltGlow = clamp(Math.abs(it.vrot) * 0.2 + Math.abs(it.tiltY || 0) * 0.35, 0, 0.08);
+    const sheenAlpha = alpha * (0.12 * it.hs + tiltGlow);
     if (sheenAlpha > 0.02) {
       cx.globalCompositeOperation = 'lighter';
       cx.globalAlpha = sheenAlpha;
@@ -503,11 +531,79 @@ function drawNode(i, big, is3D, baseSize, t) {
   cx.setTransform(dpr, 0, 0, dpr, 0, 0);
 }
 
-function drawOverlays(t, is3D) {
+/** Pile del globo: fino a tre vetrini impilati con il numero di tavole contenute. */
+function drawGeoPiles(GL) {
+  const S = state, dpr = S.dpr;
+  const cvT = getThemeTokens().canvas;
+  const small = S.W <= 760;
+  for (const g of GL.groups) {
+    if (g.expanded || g.front < 0.03) continue;
+    const picks = [];
+    for (const h of g.hubs) {
+      const first = h.items.find(it => it.vis && it.ready);
+      if (first) picks.push(first);
+    }
+    for (const h of g.hubs) {
+      for (const it of h.items) {
+        if (picks.length >= 3) break;
+        if (it.vis && it.ready && !picks.includes(it)) picks.push(it);
+      }
+    }
+    if (picks.length > 3) picks.length = 3;
+
+    const sz = g.size * (0.9 + 0.1 * g.front) * (S.clusterHov === g.key ? 1.08 : 1);
+    const pad = sz * CARD.pad;
+    const w = sz * (1 + 2 * CARD.pad), h = sz * (1 + CARD.pad + CARD.bottom);
+    const fan = [[-0.2, -7, -5], [0.1, 6, 3], [-0.03, 0, 0]];
+    cx.save();
+    cx.globalAlpha = g.front;
+    if (!picks.length) {
+      cx.fillStyle = cvT.geoPin;
+      cx.beginPath(); cx.arc(g.cx, g.cy, sz * 0.3, 0, 6.2832); cx.fill();
+    }
+    for (let i = picks.length - 1; i >= 0; i--) {
+      const it = picks[i];
+      const [rot, ox, oy] = fan[2 - i];
+      const img = pickLevel(it.cards, w * dpr);
+      cx.save();
+      cx.translate(g.cx + ox * (sz / 40), g.cy + oy * (sz / 40));
+      cx.rotate(rot);
+      if (!S.ecoMode) {
+        cx.fillStyle = cvT.cardShadow;
+        cx.fillRect(-sz / 2 - pad + sz * 0.03, -sz / 2 - pad + sz * 0.055, w, h);
+      }
+      cx.drawImage(img, -sz / 2 - pad, -sz / 2 - pad, w, h);
+      if (S.clusterHov === g.key) {
+        cx.lineWidth = 1.7;
+        cx.strokeStyle = cvT.geoPin;
+        cx.strokeRect(-sz / 2 - pad, -sz / 2 - pad, w, h);
+      }
+      cx.restore();
+    }
+
+    // contatore
+    const bx = g.cx + w * 0.5 - 2, by = g.cy - h * 0.5 + 6;
+    const label = String(g.n);
+    const br = small ? 10 : 11.5;
+    cx.fillStyle = cvT.geoPin;
+    cx.beginPath(); cx.arc(bx, by, br, 0, 6.2832); cx.fill();
+    cx.lineWidth = 2;
+    cx.strokeStyle = cvT.labelStroke;
+    cx.stroke();
+    cx.fillStyle = cvT.labelStroke;
+    cx.font = `700 ${small ? 10 : 11}px "JetBrains Mono", monospace`;
+    cx.textAlign = 'center';
+    cx.textBaseline = 'middle';
+    cx.fillText(label, bx, by + 0.5);
+    cx.restore();
+  }
+}
+
+function drawOverlays(t, is3D, GL) {
   const S = state, n = S.items.length;
   const cvT = getThemeTokens().canvas;
 
-  if (!is3D && n) drawGeoLabels(cx);
+  if (!is3D && n && GL) drawGeoLabels(cx, GL);
 
   if (!S.ecoMode && S.fx.length) {
     S.fx = S.fx.filter(f => t - f.t0 < 1100);
@@ -565,10 +661,12 @@ function render(t, dt) {
       impulseY = clamp(dpitch * 14, -1.6, 1.6);
     }
   } else {
-    const dx = S.camGeo.x - prevCamX;
-    const dy = S.camGeo.y - prevCamY;
-    prevCamX = S.camGeo.x;
-    prevCamY = S.camGeo.y;
+    // spostamento della superficie in pixel (rotazione del globo → verso opposto della longitudine)
+    const pxDeg = globeRadius(S.camGeo.k) * Math.PI / 180;
+    const dx = -(S.camGeo.lon - prevCamX) * pxDeg;
+    const dy = (S.camGeo.lat - prevCamY) * pxDeg;
+    prevCamX = S.camGeo.lon;
+    prevCamY = S.camGeo.lat;
     if (S.drag) {
       impulseX = clamp(dx * 0.024, -1.5, 1.5);
       impulseY = clamp(dy * 0.024, -1.5, 1.5);
@@ -580,16 +678,17 @@ function render(t, dt) {
   cx.imageSmoothingQuality = 'low';
 
   const baseSize = is3D ? thumbSize3D(S.cam3D.zoom) : geoThumbSize(S.camGeo.k);
-  let hubs = null;
+  let GL = null;
 
   if (is3D) {
     draw3DBackground(cx, t, S.focus);
     if (!RM && !S.ecoMode) flags.busy = true;
   } else {
-    if (drawGeoBase(cx, t)) flags.busy = true;
+    drawGeoBase(cx);
     if (n) {
-      hubs = layoutHubs(baseSize);
-      drawGeoHalos(cx, t);
+      GL = layoutGeo(S.camGeo, baseSize);
+      drawGeoHalos(cx, GL, t);
+      drawGeoPiles(GL);
       if (!RM && !S.ecoMode) flags.busy = true;
     }
   }
@@ -602,9 +701,9 @@ function render(t, dt) {
     cx.restore();
   }
 
-  updateItems(t, dt, is3D, baseSize, hubs, impulseX, impulseY);
+  updateItems(t, dt, is3D, baseSize, GL || { byHub: new Map(), slot: new Map() }, impulseX, impulseY);
 
-  if (flags.moved || camMoving || n !== lastN || viewMode !== lastView) sortOrder(n);
+  if (!is3D || flags.moved || camMoving || n !== lastN || viewMode !== lastView) sortOrder(n);
   lastN = n; lastView = viewMode;
 
   if (is3D) { computeClusterStats(); drawAuras(baseSize); }
@@ -615,21 +714,24 @@ function render(t, dt) {
   if (S.sel >= 0 && items[S.sel]) drawNode(S.sel, true, is3D, baseSize, t);
   cx.globalAlpha = 1;
 
-  drawOverlays(t, is3D);
+  drawOverlays(t, is3D, GL);
   updateTelemetry();
 
   if (S.mx > -100 && !S.drag) {
     const cHov = pickCallout(S.mx, S.my);
     const h = cHov >= 0 ? -1 : pickPlate(S.mx, S.my);
     const spHov = (cHov < 0 && h < 0) ? pickSpecimen(S.mx, S.my) : -1;
+    const cl = (cHov < 0 && h < 0 && spHov < 0) ? pickGeoCluster(S.mx, S.my) : null;
+    const clKey = cl ? cl.key : '';
 
-    if (cHov !== S.calloutHov || h !== S.hov || spHov !== S.specimenHov) {
+    if (cHov !== S.calloutHov || h !== S.hov || spHov !== S.specimenHov || clKey !== S.clusterHov) {
       S.calloutHov = cHov;
       S.hov = h;
       S.specimenHov = spHov;
-      if (h >= 0 || spHov >= 0 || cHov >= 0) playHover();
-      setTip(h, spHov);
-      cv.style.cursor = (h >= 0 || spHov >= 0 || cHov >= 0) ? 'pointer' : 'grab';
+      S.clusterHov = clKey;
+      if (h >= 0 || spHov >= 0 || cHov >= 0 || cl) playHover();
+      setTip(h, spHov, cl);
+      cv.style.cursor = (h >= 0 || spHov >= 0 || cHov >= 0 || cl) ? 'pointer' : 'grab';
       flags.busy = true;
     }
   }
@@ -665,7 +767,7 @@ cv.addEventListener('pointerdown', e => {
   state.drag = {
     x: e.clientX, y: e.clientY, lx: e.clientX, ly: e.clientY, lastT: performance.now(),
     panX: state.goal3D.panX, panY: state.goal3D.panY,
-    geoX: state.goalGeo.x, geoY: state.goalGeo.y,
+    geoX: state.goalGeo.x, geoY: state.goalGeo.y, geoLon: state.goalGeo.lon, geoLat: state.goalGeo.lat,
     pan: e.shiftKey || e.button === 1 || e.button === 2,
     moved: false
   };
@@ -698,11 +800,25 @@ cv.addEventListener('pointermove', e => {
       state.hov = -1;
       state.specimenHov = -1;
       state.calloutHov = -1;
+      state.clusterHov = '';
     }
     if (!d.moved) return;
     if (state.viewMode === 'geo') {
-      state.goalGeo.x = d.geoX + dx;
-      state.goalGeo.y = d.geoY + dy;
+      if (d.pan) {
+        state.goalGeo.x = d.geoX + dx;
+        state.goalGeo.y = d.geoY + dy;
+      } else {
+        // si afferra la sfera: un pixel di trascinamento = lo stesso arco sulla superficie, a ogni zoom
+        setAutoRotate(false, false);
+        const f = 57.2958 / globeRadius(state.goalGeo.k);
+        state.goalGeo.lon = d.geoLon - dx * f;
+        state.goalGeo.lat = clamp(d.geoLat + dy * f, -80, 80);
+        const now = performance.now(), dtm = (now - d.lastT) / 1000;
+        if (dtm > 0.001) {
+          state.spin.yaw = clamp(state.spin.yaw * 0.55 + (-stepX * f / dtm) * 0.45, -240, 240);
+          state.spin.pitch = clamp(state.spin.pitch * 0.55 + (stepY * f / dtm) * 0.45, -240, 240);
+        }
+      }
     } else if (d.pan) {
       state.goal3D.panX = d.panX + dx;
       state.goal3D.panY = d.panY + dy;
@@ -744,18 +860,21 @@ cv.addEventListener('pointermove', e => {
     const cHov = pickCallout(px, py);
     const h = cHov >= 0 ? -1 : pickPlate(px, py);
     const spHov = (cHov < 0 && h < 0) ? pickSpecimen(px, py) : -1;
+    const cl = (cHov < 0 && h < 0 && spHov < 0) ? pickGeoCluster(px, py) : null;
+    const clKey = cl ? cl.key : '';
 
-    if (cHov !== state.calloutHov || h !== state.hov || spHov !== state.specimenHov) {
+    if (cHov !== state.calloutHov || h !== state.hov || spHov !== state.specimenHov || clKey !== state.clusterHov) {
       state.calloutHov = cHov;
       state.hov = h;
       state.specimenHov = spHov;
-      if (h >= 0 || spHov >= 0 || cHov >= 0) playHover();
-      setTip(h, spHov);
+      state.clusterHov = clKey;
+      if (h >= 0 || spHov >= 0 || cHov >= 0 || cl) playHover();
+      setTip(h, spHov, cl);
       markDirty();
-    } else if (h >= 0 || spHov >= 0) {
+    } else if (h >= 0 || spHov >= 0 || cl) {
       placeTip(px, py);
     }
-    cv.style.cursor = (h >= 0 || spHov >= 0 || cHov >= 0) ? 'pointer' : 'grab';
+    cv.style.cursor = (h >= 0 || spHov >= 0 || cHov >= 0 || cl) ? 'pointer' : 'grab';
   }
 });
 
@@ -767,6 +886,7 @@ function endPointer(e) {
     state.hov = -1;
     state.specimenHov = -1;
     state.calloutHov = -1;
+    state.clusterHov = '';
     tipEl.classList.remove('is-on');
   }
   const d = state.drag;
@@ -782,10 +902,16 @@ function endPointer(e) {
       } else {
         const spHit = pickSpecimen(px, py);
         const h = pickPlate(px, py);
+        const clHit = (spHit < 0 && h < 0) ? pickGeoCluster(px, py) : null;
         if (spHit >= 0 && (state.specimenSel >= 0 || h < 0)) {
           showSpecimen(spHit);
         } else if (h >= 0) {
           show(h);
+        } else if (clHit) {
+          // pila del globo: si apre zoomando sul gruppo
+          playClick(620);
+          setAutoRotate(false, false);
+          zoomToCluster(clHit);
         } else {
           closeSelection();
         }
@@ -793,7 +919,7 @@ function endPointer(e) {
     } else if (performance.now() - d.lastT > 90) {
       state.spin.yaw = state.spin.pitch = 0;
     }
-    cv.style.cursor = (state.hov >= 0 || state.specimenHov >= 0 || state.calloutHov >= 0) ? 'pointer' : 'grab';
+    cv.style.cursor = (state.hov >= 0 || state.specimenHov >= 0 || state.calloutHov >= 0 || state.clusterHov !== '') ? 'pointer' : 'grab';
   }
   markDirty();
 }
@@ -805,6 +931,7 @@ cv.addEventListener('pointerleave', e => {
   state.hov = -1;
   state.specimenHov = -1;
   state.calloutHov = -1;
+  state.clusterHov = '';
   state.mx = state.my = -999;
   tipEl.classList.remove('is-on');
   updateTelemetry();
@@ -875,7 +1002,7 @@ function tuneDpr(ms) {
 let last = 0, wasRendered = false;
 requestAnimationFrame(function loop(t) {
   const raw = t - last;
-  const isInteracting = Boolean(state.drag || state.hov >= 0 || state.specimenHov >= 0 || state.calloutHov >= 0 || state.fx.length);
+  const isInteracting = Boolean(state.drag || state.hov >= 0 || state.specimenHov >= 0 || state.calloutHov >= 0 || state.clusterHov !== '' || state.fx.length);
   const minInterval = state.ecoMode ? 32 : (isInteracting ? 15 : 24);
   if (raw < minInterval) {
     requestAnimationFrame(loop);

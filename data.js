@@ -36,7 +36,8 @@ export const HOME_3D = Object.freeze({
     0, 0, 0, 1
   ]
 });
-export const HOME_GEO = Object.freeze({ x: 0, y: 0, k: 1 });
+/** Globo: lon/lat = punto al centro della sfera, k = zoom, x/y = spostamento del centro sullo schermo. */
+export const HOME_GEO = Object.freeze({ lon: 14, lat: 32, k: 1, x: 0, y: 0 });
 
 export const state = {
   items: [],
@@ -49,10 +50,11 @@ export const state = {
   specimenHov: -1,        // indice archetipo evolutivo sotto il puntatore
   calloutSel: -1,         // indice callout anatomico selezionato
   calloutHov: -1,         // indice callout anatomico sotto il puntatore
+  clusterHov: '',         // chiave della pila del globo sotto il puntatore ('' = nessuna)
   orbitPhase: 0.5,        // fase angolare lungo il piano orbitale attivo
   orbitElev: 0.16,        // elevazione rispetto al piano orbitale attivo
   mode: 'thumb',          // 'thumb' | 'dot'
-  viewMode: '3d',         // '3d' | 'geo' | 'list'
+  viewMode: '3d',         // '3d' | 'geo' (globo) | 'list'
   themeMode: 'auto',      // 'auto' | 'light' | 'dark'
   palette: 'monolith',    // 'amber' | 'cyanotype' | 'emerald' | 'monolith' | 'amethyst'
   W: 0, H: 0, dpr: 1,

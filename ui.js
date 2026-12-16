@@ -3,7 +3,7 @@
    dossier archetipi evolutivi (orbita & callout), temi e scorciatoie
    ============================================================ */
 import { state, CAT_COLORS, PAL, RM, clamp, esc, markDirty, msg, refreshVis, getNotes } from './data.js';
-import { assignGeoHub, geoToScreen } from './geo.js';
+import { assignGeoHub, nearestLon } from './geo.js';
 import { zoomBy, resetView, releaseFocus, focusOn, focusOnSpecimen, focusOnCallout } from './camera.js';
 import { SPECIMENS } from './specimens.js';
 import { initGallery, syncGallery, galleryOrder } from './gallery.js';
@@ -38,6 +38,7 @@ export function initItemsSkeleton(rows) {
       vrot: 0,
       tiltY: 0,
       vtiltY: 0,
+      gs: 0, gox: 0, goy: 0,   // globo: apertura (0 pila → 1 aperto) e scostamento nel ventaglio
       nn: []
     };
   });
@@ -662,7 +663,7 @@ export function setViewMode(mode, opts = {}) {
   if (!opts.silent) playSwitch(mode);
 
   // Se era attiva la vista orbitale 3D di un archetipo e si passa alla mappa,
-  // centra il planisfero sul suo hub geografico
+  // centra il globo sul suo hub geografico
   let jumpHub = null;
   if (mode === 'geo' && state.specimenSel >= 0) {
     const spec = SPECIMENS[state.specimenSel];
@@ -683,7 +684,8 @@ export function setViewMode(mode, opts = {}) {
   $('#vw-3d').setAttribute('aria-pressed', String(mode === '3d'));
   $('#vw-geo').setAttribute('aria-pressed', String(mode === 'geo'));
   $('#vw-list').setAttribute('aria-pressed', String(mode === 'list'));
-  $('#rot-auto').hidden = mode !== '3d';
+  $('#rot-auto').hidden = mode === 'list';
+  state.spin.yaw = state.spin.pitch = 0;
   if (!opts.silent) {
     try { localStorage.setItem('atlante:view', mode); } catch (_) {}
   }
@@ -693,12 +695,9 @@ export function setViewMode(mode, opts = {}) {
   if (jumpHub) {
     const ref = state.items.find(it => it.hubId === jumpHub);
     if (ref) {
-      const k = state.W <= 760 ? 2.4 : 2.8;
-      const pt = geoToScreen(ref.lon, ref.lat, { x: 0, y: 0, k }, {});
       Object.assign(state.goalGeo, {
-        k,
-        x: state.W / 2 - pt.sx,
-        y: state.H / 2 - pt.sy
+        lon: nearestLon(ref.lon, state.camGeo.lon), lat: ref.lat,
+        k: state.W <= 760 ? 3 : 4, x: 0, y: 0
       });
     }
   } else if (mode === '3d' && state.specimenSel >= 0 && SPECIMENS[state.specimenSel]) {
@@ -974,7 +973,7 @@ export function bindUI() {
     else if (e.key === '+' || e.key === '=') zoomBy(1.25);
     else if (e.key === '-') zoomBy(1 / 1.25);
     else if (e.key === '0') resetView();
-    else if (e.key === ' ' && state.viewMode === '3d') { e.preventDefault(); setAutoRotate(!state.autoRotate); }
+    else if (e.key === ' ' && state.viewMode !== 'list') { e.preventDefault(); setAutoRotate(!state.autoRotate); }
     else if (e.key === 'g' || e.key === 'G') setViewMode(state.viewMode === '3d' ? 'geo' : '3d');
     else if (e.key === 'l' || e.key === 'L') setViewMode(state.viewMode === 'list' ? '3d' : 'list');
     else if (e.key === 'p' || e.key === 'P') cyclePalette();

@@ -8,6 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600&family=Fraunces:ital,opsz,wght@0,9..144,500;0,9..144,600;1,9..144,400;1,9..144,600&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap">
+  <link rel="icon" type="image/svg+xml" href="logo.svg">
   <link rel="stylesheet" href="style.css">
   <script src="https://cdn.jsdelivr.net/npm/d3-array@3.2.4/dist/d3-array.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/d3-geo@3.1.1/dist/d3-geo.min.js" defer></script>
@@ -230,6 +231,16 @@
     </div>
   </aside>
 
+  <!-- Logo in basso a sinistra (file: logo.svg) -->
+  <div class="logo-mark" role="img" aria-label="Atlante Evolutivo">
+    <svg viewBox="0 0 64 64" aria-hidden="true">
+      <circle cx="32" cy="32" r="28"/>
+      <path d="M19 47 32 16l13 31"/>
+      <ellipse cx="32" cy="38" rx="21" ry="6.5" transform="rotate(-14 32 38)"/>
+      <circle class="dot" cx="32" cy="16" r="2.8"/>
+    </svg>
+  </div>
+
   <div class="telemetry" id="telemetry" aria-hidden="true">
     <i class="tel-dot"></i>
     <span id="telemetry-text">SPAZIO 3D · 1.00× · PRISMA PLATINO</span>
@@ -239,7 +250,7 @@
   <nav class="dock" aria-label="Controlli della vista">
     <div class="seg" id="seg" data-view="3d" role="group" aria-label="Tipo di vista">
       <button type="button" id="vw-3d" aria-pressed="true" title="Spazio 3D (G)"><svg class="ic"><use href="#i-cube"/></svg><span>Spazio</span></button>
-      <button type="button" id="vw-geo" aria-pressed="false" title="Planisfero (G)"><svg class="ic"><use href="#i-globe"/></svg><span>Mappa</span></button>
+      <button type="button" id="vw-geo" aria-pressed="false" title="Globo 3D (G)"><svg class="ic"><use href="#i-globe"/></svg><span>Globo</span></button>
       <button type="button" id="vw-list" aria-pressed="false" title="Galleria a schede (L)"><svg class="ic"><use href="#i-gallery"/></svg><span>Galleria</span></button>
     </div>
     <span class="sep"></span>

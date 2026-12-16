@@ -4,11 +4,11 @@
    ============================================================ */
 import { state, RM, HOME_GEO, clamp } from './data.js';
 import { project3D } from './view3d.js';
-import { geoThumbSize, geoOffset, layoutHubs } from './geo.js';
+import { focusTarget, clusterTarget, nearestLon } from './geo.js';
 import { SPECIMENS } from './specimens.js';
 
 export const ZOOM_3D = [0.45, 5.2];
-export const ZOOM_GEO = [0.75, 18];
+export const ZOOM_GEO = [0.8, 40];
 
 export function setIdentityRot(m) {
   m.fill(0);
@@ -203,12 +203,32 @@ export function stepCamera(dt) {
       if (Math.abs(d) > eps) moving = true;
     }
   } else {
+    // globo: rotazione automatica lenta, inerzia del trascinamento, poi inseguimento della meta
     const c = s.camGeo, g = s.goalGeo;
-    for (const key of ['x', 'y', 'k']) {
+    if (!s.drag) {
+      const still = s.sel < 0 && s.hov < 0 && s.clusterHov === '';
+      if (s.autoRotate && !instant && still) {
+        g.lon += dt * 2.4;
+        moving = true;
+      }
+      if (Math.abs(s.spin.yaw) + Math.abs(s.spin.pitch) > 0.05) {
+        g.lon += s.spin.yaw * dt;
+        g.lat = clamp(g.lat + s.spin.pitch * dt, -80, 80);
+        const decay = Math.exp(-dt * 3.2);
+        s.spin.yaw *= decay;
+        s.spin.pitch *= decay;
+        moving = true;
+      } else {
+        s.spin.yaw = s.spin.pitch = 0;
+      }
+    }
+    for (const key of ['lon', 'lat', 'k', 'x', 'y']) {
       const d = g[key] - c[key];
       c[key] += d * k;
-      if (Math.abs(d) > (key === 'k' ? 0.0008 : 0.3)) moving = true;
+      const eps = key === 'k' ? 0.002 * c.k : key === 'x' || key === 'y' ? 0.3 : 0.02;
+      if (Math.abs(d) > eps) moving = true;
     }
+    if (Math.abs(g.lon) > 540) { const sh = Math.sign(g.lon) * 360; g.lon -= sh; c.lon -= sh; }
   }
   return moving;
 }
@@ -219,12 +239,7 @@ export function zoomBy(f, px = state.W / 2, py = state.H / 2) {
     g.zoom = clamp(g.zoom * f, ...ZOOM_3D);
   } else {
     const g = state.goalGeo;
-    const nk = clamp(g.k * f, ...ZOOM_GEO);
-    const r = nk / g.k;
-    const ox = state.W / 2, oy = state.H / 2;
-    g.x = px - ox - (px - ox - g.x) * r;
-    g.y = py - oy - (py - oy - g.y) * r;
-    g.k = nk;
+    g.k = clamp(g.k * f, ...ZOOM_GEO);
   }
   state.dirty = true;
 }
@@ -243,7 +258,7 @@ export function resetView() {
     yaw: 0.35, pitch: 0.18, zoom: 1, panX: 0, panY: 0,
     targetX: 0, targetY: 0, targetZ: 0
   });
-  Object.assign(state.goalGeo, HOME_GEO);
+  Object.assign(state.goalGeo, HOME_GEO, { lon: nearestLon(HOME_GEO.lon, state.camGeo.lon) });
   state.dirty = true;
 }
 
@@ -255,6 +270,10 @@ export function releaseFocus() {
     state.goal3D.targetX = 0;
     state.goal3D.targetY = 0;
     state.goal3D.targetZ = 0;
+  } else if (state.viewMode === 'geo') {
+    // il globo torna al centro dello schermo, senza cambiare punto di vista
+    state.goalGeo.x = 0;
+    state.goalGeo.y = 0;
   }
   state.dirty = true;
 }
@@ -265,7 +284,7 @@ function freeCenter() {
   return { x: W / 2, y: H * 0.25 };
 }
 
-const _probe = {}, _off = {};
+const _probe = {};
 
 export function focusOn(it) {
   const want = freeCenter();
@@ -304,16 +323,22 @@ export function focusOn(it) {
     g.panX = want.x - _probe.sx;
     g.panY = want.y - _probe.sy;
   } else {
-    const k = state.W <= 760 ? 2.6 : 3.0;
-    const size = geoThumbSize(k);
-    const h = layoutHubs(size, { x: 0, y: 0, k }, new Map()).get(it.hubId);
-    geoOffset(it, size, _off);
-    Object.assign(state.goalGeo, {
-      k,
-      x: want.x - (h.x + _off.dx),
-      y: want.y - (h.y + _off.dy)
-    });
+    const t = focusTarget(it, want);
+    Object.assign(state.goalGeo, t, { lon: nearestLon(t.lon, state.camGeo.lon) });
   }
+  state.dirty = true;
+}
+
+/** Apre una pila del globo: zooma sul gruppo fino a quando si divide in luoghi distinti. */
+export function zoomToCluster(g) {
+  const t = clusterTarget(g);
+  const want = state.sel >= 0 ? freeCenter() : { x: state.W / 2, y: state.H / 2 };
+  state.spin.yaw = state.spin.pitch = 0;
+  Object.assign(state.goalGeo, t, {
+    lon: nearestLon(t.lon, state.camGeo.lon),
+    x: want.x - state.W / 2,
+    y: want.y - state.H / 2
+  });
   state.dirty = true;
 }
 

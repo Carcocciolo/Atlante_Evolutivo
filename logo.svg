@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="256" height="256" fill="none" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Atlante Evolutivo">
+  <title>Atlante Evolutivo</title>
+  <style>
+    :root { --logo: #e5c58e; }
+    @media (prefers-color-scheme: light) { :root { --logo: #8c6222; } }
+    .s { stroke: var(--logo); stroke-width: 2.4; }
+    .f { fill: var(--logo); stroke: none; }
+  </style>
+  <!-- lente / globo -->
+  <circle class="s" cx="32" cy="32" r="28"/>
+  <!-- la A: due aste che si incontrano nel vertice -->
+  <path class="s" d="M19 47 32 16l13 31"/>
+  <!-- la traversa è un'orbita inclinata -->
+  <ellipse class="s" cx="32" cy="38" rx="21" ry="6.5" transform="rotate(-14 32 38)"/>
+  <!-- l'esemplare -->
+  <circle class="f" cx="32" cy="16" r="2.8"/>
+</svg>

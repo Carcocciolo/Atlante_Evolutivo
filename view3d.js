@@ -20,7 +20,8 @@ export function project3D(x, y, z, out, c = state.cam3D) {
   const z2 = m[8] * dx + m[9] * dy + m[10] * dz;
 
   const depth = FOV / Math.max(0.35, FOV + z2);
-  const baseScale = W <= 760 ? 0.48 : 0.44;
+  // su schermi stretti la nuvola di vetrini è più raccolta: altrimenti esce dai bordi e si sovrappone
+  const baseScale = W <= 760 ? 0.36 : 0.44;
   const k = Math.min(W, H) * baseScale * c.zoom * depth;
   out.sx = W / 2 + c.panX + x1 * k;
   out.sy = H / 2 + c.panY + y2 * k;
@@ -30,8 +31,8 @@ export function project3D(x, y, z, out, c = state.cam3D) {
 }
 
 export const thumbSize3D = zoom => {
-  const minS = state.W <= 760 ? 34 : 30;
-  return Math.max(minS, Math.min(92, 46 * Math.pow(zoom, 0.6)));
+  if (state.W <= 760) return Math.max(22, Math.min(56, 28 * Math.pow(zoom, 0.55)));
+  return Math.max(30, Math.min(92, 46 * Math.pow(zoom, 0.6)));
 };
 
 let bg = null;

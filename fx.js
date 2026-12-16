@@ -3,6 +3,8 @@
 import { state } from './data.js';
 
 const RM = matchMedia('(prefers-reduced-motion: reduce)').matches;
+/** Intensità del riflesso: 0 = nessuno, 1 = originale. */
+const REFLECTION = 0.28;
 
 const VERT = `#version 300 es
 in vec2 p; out vec2 uv;
@@ -102,6 +104,7 @@ void main(){
   col += vec3(.9,.95,1.) * glint * spot * hover * .10 * engraving;     // lampo d'argento
   float sp = pow(max(hash(floor(q * res * .6)) , 0.), 38.) * glint * spot;
   col += pr * sp * (.5 + hover);                                        // scintille
+  col = mix(img, col, ${REFLECTION.toFixed(2)});                              // riflesso attenuato
   col *= 1. - .22 * dot(p, p) * .25;                                    // vignettatura lieve
   if (any(lessThan(tuv, vec2(-.002))) || any(greaterThan(tuv, vec2(1.002)))) {
     if (fill < .5) { o = vec4(0); return; }
